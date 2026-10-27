@@ -103,16 +103,18 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     private fun build() {
         val rows = when {
             !symbols -> listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-            page2 -> listOf("~`|•√π÷×¶∆", "£€¥^°={}\\%", "©®™[]<>")
-            else -> listOf("1234567890", "@#\$&-+()/", "*\"':;!?")
+            page2 -> listOf("~`|•√π÷×¶∆", "£¢€¥^°={}\\", "©®™[]<>")
+            else -> listOf("1234567890", "@#\$_&-+()/", "%*\"':;!?")
         }
         val o = ArrayList<Key>()
         fun add(label: String, code: Int, x: Float, w: Float, row: Int) = o.add(Key(label, label.uppercase(), code, x, w, row))
-        rows[0].forEachIndexed { i, c -> add(c.toString(), c.code, i.toFloat(), 1f, 0) }
-        rows[1].forEachIndexed { i, c -> add(c.toString(), c.code, 0.5f + i, 1f, 1) }
-        if (symbols) add(if (page2) "1/2" else "=\\<", -8, 0f, 1.5f, 2) else add("⇧", -5, 0f, 1.5f, 2)
-        rows[2].forEachIndexed { i, c -> add(c.toString(), c.code, 1.5f + i, 1f, 2) }
-        add("⌫", -2, 8.5f, 1.5f, 2)
+        // each row is centred on the 10-unit grid, so a key (like "%") can never hang off the screen edge
+        val x0 = (10 - rows[0].length) / 2f; val x1 = (10 - rows[1].length) / 2f; val x2 = (10 - rows[2].length) / 2f
+        rows[0].forEachIndexed { i, c -> add(c.toString(), c.code, x0 + i, 1f, 0) }
+        rows[1].forEachIndexed { i, c -> add(c.toString(), c.code, x1 + i, 1f, 1) }
+        if (symbols) add(if (page2) "1/2" else "=\\<", -8, 0f, x2, 2) else add("⇧", -5, 0f, x2, 2)
+        rows[2].forEachIndexed { i, c -> add(c.toString(), c.code, x2 + i, 1f, 2) }
+        add("⌫", -2, 10f - x2, x2, 2)
         add(if (symbols) "ABC" else "?123", -6, 0f, 1.5f, 3); add("🌐", -7, 1.5f, 1f, 3); add(",", ','.code, 2.5f, 1f, 3)
         add("␣", -1, 3.5f, 4f, 3); add(".", '.'.code, 7.5f, 1f, 3); add("⏎", -3, 8.5f, 1.5f, 3)
         keys = o.toTypedArray(); layoutKeys(); invalidate()
@@ -213,7 +215,12 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
                     c.drawOval(cx - 3.5f * d, cy - 8.5f * d, cx + 3.5f * d, cy + 8.5f * d, ic)
                     c.drawLine(cx - 8.5f * d, cy, cx + 8.5f * d, cy, ic); ic.strokeWidth = 2f * d
                 }
-                -6, -8 -> { small.color = textColor; c.drawText(k.label, cx, cy + 5.5f * d, small) }
+                -6, -8 -> {
+                    small.color = textColor
+                    val sz = small.textSize; val tw = small.measureText(k.label); val room = k.r.width() - 4 * d
+                    if (tw > room) small.textSize = sz * room / tw          // narrow key (symbols page): shrink the label to fit
+                    c.drawText(k.label, cx, cy + 5.5f * d, small); small.textSize = sz
+                }
                 else -> {
                     val isLetter = k.code in 97..122
                     big.color = if (numColor != 0 && k.code in 48..57) numColor else textColor
@@ -315,8 +322,10 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     /** A fresh first finger means no finger is down any more: forget leftovers (a lost "up" event must never leave a key stuck or repeating). */
     private fun resetTouch() {
         removeCallbacks(rep); removeCallbacks(longPress)
-        for (j in 0 until maxP) { pk[j] = null; fired[j] = false }
-        lpId = -1; spaceId = -1; popupKey = null; popupSel = -1; invalidate()
+        var stale = popupKey != null
+        for (j in 0 until maxP) { if (pk[j] != null) stale = true; pk[j] = null; fired[j] = false }
+        lpId = -1; spaceId = -1; popupKey = null; popupSel = -1
+        if (stale) invalidate()        // normally nothing is left over, so a new tap only repaints its own key (no full redraw per keystroke)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -445,7 +454,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
                     val i = e.findPointerIndex(spaceId)
                     if (i >= 0) {
                         val dx = e.getX(i) - startX[spaceId]
-                        if (Math.abs(dx) > 10 * d || fired[spaceId]) {
+                        if (Math.abs(dx) > 18 * d || fired[spaceId]) {      // a sloppy fast tap on space must stay a space, not turn into a cursor swipe
                             fired[spaceId] = true                       // it's a swipe, not a tap on space
                             spaceAcc += dx; startX[spaceId] = e.getX(i)
                             val step = 11 * d

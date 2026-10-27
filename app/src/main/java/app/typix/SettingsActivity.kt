@@ -489,7 +489,7 @@ class SettingsActivity : Activity() {
         c.addView(label("Language"))
         k = card(); k.setPadding(dp(16), dp(14), dp(16), dp(14))
         k.addView(tv("Start typing in", 17f).apply { setPadding(dp(4), 0, 0, dp(10)) })
-        k.addView(seg(th, listOf("සිංහල", "English"), Prefs.int(this, "startlang", 0)) { Prefs.setInt(this, "startlang", it); show(2) })
+        k.addView(seg(th, listOf("සිංහල", "English", "Last used"), Prefs.int(this, "startlang", 2)) { Prefs.setInt(this, "startlang", it); show(2) })
         c.addView(k)
         c.addView(label("Typing"))
         k = card()

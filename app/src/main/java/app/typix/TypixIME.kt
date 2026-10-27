@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
@@ -85,8 +86,12 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         prefEn = Prefs.bool(this, "ensugg", true); prefEmojiRow = Prefs.bool(this, "emojirow", true)
         prefAutoCap = Prefs.bool(this, "autocap", true); prefDblSpace = Prefs.bool(this, "dblspace", true)
         prefAutocorrect = Prefs.bool(this, "autocorrect", true)
-        val sl = Prefs.int(this, "startlang", 0)
-        if (sl != lastStartLang) { lastStartLang = sl; sinhala = sl == 0; keys?.sinhala = sinhala }
+        val sl = Prefs.int(this, "startlang", 2)          // 0 = Sinhala, 1 = English, 2 = last used
+        if (sl == 2) {
+            val last = Prefs.int(this, "lastlang", 0) == 0   // saved every time the language is switched, so it survives the keyboard being closed / restarted
+            lastStartLang = sl
+            if (last != sinhala) { sinhala = last; keys?.sinhala = sinhala }
+        } else if (sl != lastStartLang) { lastStartLang = sl; sinhala = sl == 0; keys?.sinhala = sinhala }
     }
 
     override fun onCreateInputView(): View {
@@ -232,7 +237,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         if (!first) return s
         val ic = currentInputConnection ?: return s
         val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-        if (!sinhala && prefAutoCap && ic.getCursorCapsMode(inputType) != 0 && s.isNotEmpty()) s = s.substring(0, 1).uppercase() + s.substring(1)
+        if (!sinhala && prefAutoCap && s.isNotEmpty() && wantsCaps(ic)) s = s.substring(0, 1).uppercase() + s.substring(1)
         if (before.isNotEmpty() && !before[0].isWhitespace() && before[0] !in "([{\"'") s = " $s"
         return s
     }
@@ -520,6 +525,8 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     /** The editor moved the cursor away from the word we were composing (user tapped elsewhere): forget that word, never re-insert it. */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // cursor is at the very start of the field (new field, message just sent, everything deleted): next English letter is a capital
+        if (newSelStart == 0 && newSelEnd == 0 && !sinhala && !secure && prefAutoCap) autoShift()
         if (buf.isNotEmpty() && candidatesStart >= 0 && (newSelStart < candidatesStart || newSelStart > candidatesEnd)) { buf.setLength(0); updateStrip() }
     }
 
@@ -530,11 +537,22 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private fun autoShift() {
         val k = keys ?: return
         if (sinhala || secure || !prefAutoCap) { k.setAutoShift(false); return }
-        val m = currentInputConnection?.getCursorCapsMode(inputType) ?: 0
-        k.setAutoShift(m != 0)
+        val ic = currentInputConnection
+        k.setAutoShift(ic != null && wantsCaps(ic))
+    }
+
+    /** Start of a field or sentence? Asked with the sentence flag forced on, so it also works in chat / search boxes that never ask for capitals. Not in email, web address or filter fields. */
+    private fun wantsCaps(ic: InputConnection): Boolean {
+        var req = inputType
+        val v = inputType and InputType.TYPE_MASK_VARIATION
+        if ((inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS && v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            v != InputType.TYPE_TEXT_VARIATION_URI && v != InputType.TYPE_TEXT_VARIATION_FILTER) req = req or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        return ic.getCursorCapsMode(req) != 0
     }
 
     private fun setLang(s: Boolean) {
+        Prefs.setInt(this, "lastlang", if (s) 0 else 1)      // remembered, so the keyboard opens in this language next time
         flush(); enBuf.setLength(0); sinhala = s; keys?.sinhala = s
         if (panel != 0) showKeys()
         keys?.showLetters()
@@ -612,6 +630,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             if (enBuf.isNotEmpty()) enBuf.setLength(enBuf.length - 1)
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             updateStrip()
+            if (!sinhala && enBuf.isEmpty()) autoShift()      // deleted back to a sentence start: capital letter again
         }
     }
 
