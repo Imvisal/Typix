@@ -19,6 +19,7 @@ import android.widget.*
 class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private var sinhala = true
     private var secure = false
+    private var numeric = false      // number / phone field, or a passcode / OTP / PIN field: show the number pad
     private var selecting = false
     private val buf = StringBuilder()      // Singlish being composed
     private val enBuf = StringBuilder()    // English word being typed (for completions)
@@ -506,8 +507,25 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         secure = (cls == InputType.TYPE_CLASS_TEXT && (v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
                 (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        numeric = wantsNumpad(info)
         val io = info?.imeOptions ?: 0
         imeAction = if (io and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else io and EditorInfo.IME_MASK_ACTION
+    }
+
+    private val codeHint = Regex("\\b(otp|pin|passcode|pass code|verification code|security code|one[- ]time|cvv|cvc)\\b", RegexOption.IGNORE_CASE)
+
+    /** Number pad for number / phone / date fields, and for text fields whose hint or label says passcode, OTP, PIN, verification code ... ("ABC" is always there for letters). */
+    private fun wantsNumpad(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val t = info.inputType
+        when (t and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> return true
+            InputType.TYPE_CLASS_TEXT -> {
+                if (t and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) return false
+                return codeHint.containsMatchIn("${info.hintText ?: ""} ${info.label ?: ""}")
+            }
+        }
+        return false
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -517,7 +535,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         rootView?.let { clearBehind(it) }
         loadPrefs(); applyHand()
         if (::body.isInitialized) {
-            showKeys(); keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
+            showKeys(); keys?.numpad = numeric; keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
             refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift()
         }
     }
@@ -536,7 +554,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     /** English: start of sentence / field asks for capitals -> one-shot Shift, like a normal keyboard. */
     private fun autoShift() {
         val k = keys ?: return
-        if (sinhala || secure || !prefAutoCap) { k.setAutoShift(false); return }
+        if (sinhala || secure || numeric || !prefAutoCap) { k.setAutoShift(false); return }
         val ic = currentInputConnection
         k.setAutoShift(ic != null && wantsCaps(ic))
     }

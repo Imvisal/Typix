@@ -35,6 +35,9 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     private var hints = true; private var soundStyle = 0; private var vibrate = false; private var vibStrength = 1; private var borders = false; private var swipeCursor = true
     private var shift = false; private var caps = false; private var symbols = false; private var page2 = false
     private var lastShiftTap = 0L
+    /** Number pad (big digit keys) for numeric fields: passcode, OTP, PIN, phone, amount. The "ABC" key switches to the full keyboard. */
+    var numpad = false
+        set(v) { if (field != v) { field = v; symbols = false; page2 = false; shift = false; caps = false; build() } }
 
     private class Key(val label: String, val upper: String, val code: Int, val x: Float, val w: Float, val row: Int, val r: RectF = RectF(), val cell: RectF = RectF())
     private var keys: Array<Key> = emptyArray()
@@ -101,6 +104,17 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     }
 
     private fun build() {
+        if (numpad) {
+            // 4 columns x 4 rows, same total height as the letter keyboard, so the screen does not jump
+            val pad = listOf(listOf("1", "2", "3", "⌫"), listOf("4", "5", "6", "-"), listOf("7", "8", "9", "."), listOf("ABC", "0", ",", "⏎"))
+            val np = ArrayList<Key>()
+            pad.forEachIndexed { r, row -> row.forEachIndexed { c, s ->
+                val code = when (s) { "⌫" -> -2; "⏎" -> -3; "ABC" -> -6; else -> s[0].code }
+                np.add(Key(s, s, code, c * 2.5f, 2.5f, r))
+            } }
+            keys = np.toTypedArray(); layoutKeys(); invalidate()
+            return
+        }
         val rows = when {
             !symbols -> listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
             page2 -> listOf("~`|•√π÷×¶∆", "£¢€¥^°={}\\", "©®™[]<>")
@@ -224,7 +238,10 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
                 else -> {
                     val isLetter = k.code in 97..122
                     big.color = if (numColor != 0 && k.code in 48..57) numColor else textColor
-                    c.drawText(if (isLetter && upper) k.upper else k.label, cx, cy + 7.5f * d, big)
+                    val bs = big.textSize
+                    if (numpad) big.textSize = bs * 1.3f                // number pad: bigger digits
+                    c.drawText(if (isLetter && upper) k.upper else k.label, cx, cy + (if (numpad) 0.34f * big.textSize else 7.5f * d), big)
+                    big.textSize = bs
                     var hint: String? = null; var digitHint = false
                     if (isLetter) {
                         if (hints && sinhala) hint = if (upper) shiftTab[k.code] else hintTab[k.code]
@@ -387,7 +404,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
                 else shift = !shift
                 lastShiftTap = now; invalidate()
             }
-            -6 -> { symbols = !symbols; page2 = false; shift = false; caps = false; build() }
+            -6 -> if (numpad) numpad = false else { symbols = !symbols; page2 = false; shift = false; caps = false; build() }   // number pad: "ABC" = full keyboard
             -8 -> { page2 = !page2; build() }
             else -> {
                 val ch = k.code.toChar()
@@ -404,7 +421,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
             k.code == -2 -> { fired[id] = true; l.onBackspace(); postDelayed(rep, 400) }
             k.code == -1 && swipeCursor -> { spaceId = id; spaceAcc = 0f }
         }
-        if (single && (k.code == '.'.code || k.code == -7 || (k.row == 0 && !symbols && k.code > 0))) { lpId = id; postDelayed(longPress, 380) }
+        if (single && !numpad && (k.code == '.'.code || k.code == -7 || (k.row == 0 && !symbols && k.code > 0))) { lpId = id; postDelayed(longPress, 380) }
     }
 
     private fun release(id: Int, x: Float, y: Float, cancel: Boolean) {
