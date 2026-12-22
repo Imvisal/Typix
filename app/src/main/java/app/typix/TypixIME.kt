@@ -104,12 +104,10 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         }
         iconPanels.clear(); iconBoxes.clear(); emojiCells.clear()
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(LogoView(this, lumaOf(th.bg) > 140).apply { setOnClickListener { togglePanel(4) } },
-            LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(dp(8), 0, dp(8), 0) })
         tabEn = TabView(this, "En", 16f) { setLang(false) }
         tabSi = TabView(this, "සිං", 17f) { setLang(true) }
-        bar.addView(tabEn, LinearLayout.LayoutParams(dp(52), dp(40)).apply { setMargins(dp(2), 0, dp(2), 0) })
-        bar.addView(tabSi, LinearLayout.LayoutParams(dp(58), dp(40)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        bar.addView(tabEn, LinearLayout.LayoutParams(dp(58), dp(42)).apply { setMargins(dp(8), 0, dp(3), 0) })
+        bar.addView(tabSi, LinearLayout.LayoutParams(dp(64), dp(42)).apply { setMargins(dp(3), 0, dp(8), 0) })
         fun tool(kind: Int, panelId: Int, onLong: (() -> Unit)? = null, action: () -> Unit) {
             val iv = IconView(this, kind, th.text)
             val fl = FrameLayout(this).apply {
@@ -123,12 +121,13 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         }
         tool(IconView.EMOJI, 1) { togglePanel(1) }
         tool(IconView.MIC, 0, onLong = { startVoiceKeyboard() }) { toggleVoice() }
+        tool(IconView.CLIP, 2) { togglePanel(2) }
         voiceHint = TextView(this).apply {
             textSize = 13f; maxLines = 1; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
             ellipsize = android.text.TextUtils.TruncateAt.END; typeface = Fonts.get(this@TypixIME, 500); setTextColor(th.accent)
         }
         bar.addView(voiceHint, LinearLayout.LayoutParams(0, -1, 1f))
-        tool(IconView.TUNE, 0) { openApp() }
+        tool(IconView.TUNE, 0, onLong = { togglePanel(4) }) { openApp() }     // long-press: tools menu (clipboard / text editor / settings)
         topBar = bar
 
         // 3 suggestion slots with thin dividers (views are created once and only re-texted while typing)
@@ -472,7 +471,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         }
         refresh()
         col.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        col.addView(bottom("Clear" to { ClipStore.clearRecent(); refresh() }), LinearLayout.LayoutParams(-1, dp(40)))
+        col.addView(bottom("Editor" to { showEditor() }, "Clear" to { ClipStore.clearRecent(); refresh() }), LinearLayout.LayoutParams(-1, dp(40)))
     }
 
     private fun showEditor() {
