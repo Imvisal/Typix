@@ -65,6 +65,8 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     private val fired = BooleanArray(maxP)
     private val startX = FloatArray(maxP)
     private val startY = FloatArray(maxP)
+    private val lastX = FloatArray(maxP)
+    private val lastY = FloatArray(maxP)
     private var lpId = -1                  // pointer waiting for / showing the long-press popup
     private var spaceId = -1; private var spaceAcc = 0f
     private var popupKey: Key? = null; private var popupSel = -1
@@ -388,8 +390,24 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
         }
     }
 
+    /**
+     * Which key does this tap mean? A press in the middle of a key is trusted. A press near an edge (the usual fast-typing slip)
+     * is corrected to the neighbour the finger is clearly inside when it lifts, like iPhone / Gboard slide-to-correct.
+     */
+    private fun resolve(k: Key, sx: Float, sy: Float, x: Float, y: Float): Key {
+        if (k.code <= 32 && k.code != '.'.code) return k            // special keys are never swapped
+        val c = k.cell
+        val nd = maxOf(Math.abs(sx - c.centerX()) / c.width(), Math.abs(sy - c.centerY()) / c.height())
+        if (nd < 0.30f) return k                                       // solid hit in the middle
+        val u = hit(x, y) ?: return k
+        if (u === k || u.code <= 32) return k
+        val uc = u.cell
+        val ud = maxOf(Math.abs(x - uc.centerX()) / uc.width(), Math.abs(y - uc.centerY()) / uc.height())
+        return if (ud < 0.40f) u else k
+    }
+
     private fun press(id: Int, k: Key, x: Float, y: Float, single: Boolean) {
-        pk[id] = k; fired[id] = false; startX[id] = x; startY[id] = y
+        pk[id] = k; fired[id] = false; startX[id] = x; startY[id] = y; lastX[id] = x; lastY[id] = y
         feedback(k.code); repaint(k)
         when {
             k.code == -2 -> { fired[id] = true; l.onBackspace(); postDelayed(rep, 400) }
@@ -415,7 +433,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
         if (!cancel && !fired[id]) {
             // Fast typing: fingers drift a little before lifting. Type the key that was PRESSED unless the finger really slid away.
             val dx = x - startX[id]; val dy = y - startY[id]
-            if (k.code == -1 || dx * dx + dy * dy <= (40 * d) * (40 * d) || hit(x, y) === k) fire(k)
+            if (k.code == -1 || dx * dx + dy * dy <= (40 * d) * (40 * d) || hit(x, y) === k) fire(resolve(k, startX[id], startY[id], x, y))
         }
         fired[id] = false
     }
@@ -427,12 +445,13 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
                 val i = e.actionIndex; val id = e.getPointerId(i)
                 if (id >= maxP) return true
                 // a new finger: make sure earlier fingers' keys fire first, so typing order is kept
-                if (e.pointerCount > 1) for (j in 0 until maxP) { val pkk = pk[j]; if (pkk != null && !fired[j] && pkk.code != -1 && pkk.code != -2 && pkk.code != -3) { fired[j] = true; fire(pkk) } }
+                if (e.pointerCount > 1) for (j in 0 until maxP) { val pkk = pk[j]; if (pkk != null && !fired[j] && pkk.code != -1 && pkk.code != -2 && pkk.code != -3) { fired[j] = true; fire(resolve(pkk, startX[j], startY[j], lastX[j], lastY[j])) } }
                 if (lpId >= 0) { removeCallbacks(longPress); lpId = -1 }
                 val k = hit(e.getX(i), e.getY(i)) ?: return true
                 press(id, k, e.getX(i), e.getY(i), e.pointerCount == 1)
             }
             MotionEvent.ACTION_MOVE -> {
+                for (q in 0 until e.pointerCount) { val pid = e.getPointerId(q); if (pid < maxP) { lastX[pid] = e.getX(q); lastY[pid] = e.getY(q) } }
                 val pop = popupKey
                 if (pop != null && lpId >= 0) {
                     val i = e.findPointerIndex(lpId)

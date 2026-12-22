@@ -301,7 +301,14 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private val englishStarters = listOf("I", "The", "And")
 
     /** Re-text the 3 suggestion slots. Cheap: nothing is created or removed. */
+    private val stripRun = Runnable { doUpdateStrip() }
+    /** Suggestions refresh once per frame instead of on every key, so rapid typing is never delayed by UI work. */
     private fun updateStrip() {
+        if (!::strip.isInitialized) return
+        strip.removeCallbacks(stripRun); strip.post(stripRun)
+    }
+
+    private fun doUpdateStrip() {
         if (!::strip.isInitialized) return
         val list: List<String>
         if (secure) { list = emptyList(); stripMode = 2 }
