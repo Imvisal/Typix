@@ -1,9 +1,13 @@
 package app.typix
 
+import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.net.Uri
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
@@ -12,7 +16,10 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 
@@ -57,6 +64,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     override fun onCreate() {
         super.onCreate()
         ClipStore.start(this)
+        ClipStore.onChange = { refreshChip() }
         VoiceInput.restoreBeeps(this)
         // heavy loading off the UI thread: dictionaries + emoji glyph checks, so the first keystroke never waits
         Thread {
@@ -64,7 +72,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             Emojis.smileys; Emojis.people; Emojis.animals; Emojis.food; Emojis.activities; Emojis.travel; Emojis.objects; Emojis.symbols; Emojis.flags
         }.apply { priority = Thread.MIN_PRIORITY; start() }
     }
-    override fun onDestroy() { voice?.destroy(); ClipStore.stop(); super.onDestroy() }
+    override fun onDestroy() { voice?.destroy(); ClipStore.onChange = null; chipHandler.removeCallbacksAndMessages(null); ClipStore.stop(); super.onDestroy() }
     override fun onEvaluateFullscreenMode() = false
 
     // ---------- views ----------
@@ -126,7 +134,12 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             textSize = 13f; maxLines = 1; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
             ellipsize = android.text.TextUtils.TruncateAt.END; typeface = Fonts.get(this@TypixIME, 500); setTextColor(th.accent)
         }
-        bar.addView(voiceHint, LinearLayout.LayoutParams(0, -1, 1f))
+        // middle of the toolbar: voice status text, or the "Paste" chip right after something was copied
+        val mid = FrameLayout(this)
+        mid.addView(voiceHint, FrameLayout.LayoutParams(-1, -1))
+        mid.addView(buildChip(), FrameLayout.LayoutParams(-2, dp(32), Gravity.CENTER))
+        mid.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> chipLabel.visibility = if (r - l < dp(92)) View.GONE else View.VISIBLE }   // narrow phone: picture / icon only
+        bar.addView(mid, LinearLayout.LayoutParams(0, -1, 1f))
         tool(IconView.TUNE, 0, onLong = { togglePanel(4) }) { openApp() }     // long-press: tools menu (clipboard / text editor / settings)
         topBar = bar
 
@@ -156,7 +169,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         body = FrameLayout(this)
         root.addView(body, LinearLayout.LayoutParams(-1, bodyH()))
         keys = TypixKeyboardView(this, this).also { it.sinhala = sinhala; it.enterKind = enterKind() }
-        showKeys(); refreshTabs(); refreshEmojiRow(); updateStrip(); rootView = root; applyNav(); applyHand()
+        showKeys(); refreshTabs(); refreshEmojiRow(); updateStrip(); rootView = root; applyNav(); applyHand(); refreshChip()
         root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { clearBehind(v) }
             override fun onViewDetachedFromWindow(v: View) {}
@@ -198,7 +211,109 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private fun hint(t: String, ms: Long = 0) {
         voiceHint?.text = t
         hintHandler.removeCallbacksAndMessages(null)
-        if (ms > 0) hintHandler.postDelayed({ if (!voiceOn) voiceHint?.text = "" }, ms)
+        if (ms > 0) hintHandler.postDelayed({ if (!voiceOn) { voiceHint?.text = ""; refreshChip() } }, ms)
+        refreshChip()
+    }
+
+    // ---------- "Paste" chip (text or picture / screenshot that was just copied) ----------
+    private lateinit var pasteChip: LinearLayout
+    private lateinit var chipLabel: TextView
+    private lateinit var chipThumb: ImageView
+    private lateinit var chipIcon: IconView
+    private var chipShown: ClipStore.Clip? = null
+    private var editorMimes: List<String> = emptyList()
+    private val chipHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val chipExpire = Runnable { refreshChip() }
+
+    private fun buildChip(): View {
+        chipThumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(6).toFloat()) }
+            }
+            clipToOutline = true
+        }
+        chipIcon = IconView(this, IconView.CLIP, th.accent)
+        chipLabel = TextView(this).apply {
+            text = "Paste"; textSize = 14f; maxLines = 1; gravity = Gravity.CENTER_VERTICAL
+            setTextColor(th.text); typeface = Fonts.get(this@TypixIME, 600); setPadding(dp(6), 0, 0, 0)
+        }
+        pasteChip = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(12), 0); visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(th.key); setStroke(dp(1), mixColor(th.key, th.accent, 0.6f)) }
+            addView(chipThumb, LinearLayout.LayoutParams(dp(22), dp(22)))
+            addView(chipIcon, LinearLayout.LayoutParams(dp(18), dp(18)))
+            addView(chipLabel, LinearLayout.LayoutParams(-2, -1))
+            setOnClickListener { pasteFromChip() }
+            setOnLongClickListener { ClipStore.consume(); refreshChip(); true }      // long-press: hide it
+        }
+        return pasteChip
+    }
+
+    /** Show the chip only for a fresh copy: not in password fields, not while the voice status is showing, gone after 2 minutes / after pasting / after typing. */
+    private fun refreshChip() {
+        if (!::pasteChip.isInitialized) return
+        chipHandler.removeCallbacks(chipExpire)
+        val c = if (secure || voiceOn || !voiceHint?.text.isNullOrEmpty()) null else ClipStore.fresh(this)
+        if (c == null) { pasteChip.visibility = View.GONE; chipShown = null; return }
+        if (chipShown !== c) {
+            chipShown = c
+            val u = c.uri
+            chipThumb.setImageDrawable(null)
+            chipThumb.visibility = if (u != null) View.VISIBLE else View.GONE
+            chipIcon.visibility = if (u != null) View.GONE else View.VISIBLE
+            if (u != null) Thread {
+                val bmp = loadThumb(u)
+                chipHandler.post { if (chipShown === c && bmp != null) chipThumb.setImageBitmap(bmp) }
+            }.start()
+        }
+        pasteChip.visibility = View.VISIBLE
+        chipHandler.postDelayed(chipExpire, (ClipStore.CHIP_MS - (System.currentTimeMillis() - c.time)).coerceAtLeast(0L) + 200)
+    }
+
+    private fun loadThumb(uri: Uri): Bitmap? = try {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try { contentResolver.loadThumbnail(uri, android.util.Size(96, 96), null) } catch (e: Exception) { decodeSmall(uri) }
+        } else decodeSmall(uri)
+    } catch (e: Exception) { null }
+
+    private fun decodeSmall(uri: Uri): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+        var s = 1
+        while (o.outWidth / (s * 2) >= 96 && o.outHeight / (s * 2) >= 96) s *= 2
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }
+    }
+
+    private fun pasteFromChip() {
+        val c = ClipStore.fresh(this) ?: run { refreshChip(); return }
+        val ic = currentInputConnection ?: return
+        stopVoice(); flush(); enBuf.setLength(0)
+        val u = c.uri
+        if (u != null) pasteImage(ic, u, c.mime ?: "image/png") else ic.commitText(c.text ?: "", 1)
+        ClipStore.consume(); refreshChip(); updateStrip()
+    }
+
+    /** Pictures: hand them to the editor as content if it says it takes images (chat apps); otherwise ask the app to paste, exactly like Paste in its own menu. */
+    private fun pasteImage(ic: InputConnection, uri: Uri, mime: String) {
+        var ok = false
+        if (android.os.Build.VERSION.SDK_INT >= 25 && editorMimes.any { mimeMatches(it, mime) }) {
+            ok = try {
+                ic.commitContent(InputContentInfo(uri, ClipDescription("image", arrayOf(mime))), InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
+            } catch (e: Exception) { false }
+        }
+        if (!ok) ic.performContextMenuAction(android.R.id.paste)
+    }
+
+    private fun mimeMatches(pattern: String, mime: String) =
+        pattern == "*/*" || pattern.equals(mime, true) || (pattern.endsWith("/*") && mime.startsWith(pattern.dropLast(1), true))
+
+    /** Image types the focused editor accepts (apps built with AndroidX publish them in the editor extras). */
+    private fun mimesOf(info: EditorInfo?): List<String> {
+        val ex = info?.extras ?: return emptyList()
+        for (k in arrayOf("androidx.core.view.inputmethod.EditorInfoCompat.CONTENT_MIME_TYPES", "android.support.v13.view.inputmethod.EditorInfoCompat.CONTENT_MIME_TYPES"))
+            ex.getStringArray(k)?.let { return it.toList() }
+        return emptyList()
     }
 
     private val voiceCb = object : VoiceInput.Callback {
@@ -321,6 +436,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         } else { list = emptyList(); stripMode = 2 }
         suggestions = list
         val typing = stripMode != 2
+        if (typing && ClipStore.latest?.used == false) { ClipStore.consume(); refreshChip() }      // started typing: the Paste chip goes away
         for (i in 0 until 3) {
             val t = sug[i] ?: continue
             val w = list.getOrNull(i) ?: ""
@@ -520,6 +636,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         secure = (cls == InputType.TYPE_CLASS_TEXT && (v == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
                 (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        editorMimes = mimesOf(info)
         val io = info?.imeOptions ?: 0
         imeAction = if (io and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else io and EditorInfo.IME_MASK_ACTION
     }
@@ -532,7 +649,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         loadPrefs(); applyHand()
         if (::body.isInitialized) {
             showKeys(); keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
-            refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift()
+            refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift(); refreshChip()
         }
     }
 

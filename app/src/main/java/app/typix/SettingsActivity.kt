@@ -541,6 +541,8 @@ class SettingsActivity : Activity() {
         k = card()
         switchRow(k, th, "clipboard", "Clipboard history", "Keep recent copies in the clipboard panel", true)
         k.addView(divider())
+        switchRow(k, th, "pastechip", "Paste suggestion", "Show a Paste button on the toolbar after you copy text or a picture", true)
+        k.addView(divider())
         k.addView(tv("Clear pinned clips", 16f, 600, accentText(th)).apply {
             setPadding(0, dp(16), 0, dp(16))
             setOnClickListener { Prefs.setPins(this@SettingsActivity, emptyList()); ClipStore.clearRecent(); Toast.makeText(this@SettingsActivity, "Cleared", Toast.LENGTH_SHORT).show() }
