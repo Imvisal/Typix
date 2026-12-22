@@ -8,14 +8,15 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.view.View
 
-/** The Typix toolbar logo: the app icon (blue speech-bubble keyboard). Always the same, whatever the theme. */
-class LogoView(ctx: Context, @Suppress("UNUSED_PARAMETER") accent: Int) : View(ctx) {
+/** The Typix mark (speech-bubble keyboard) without any background: white on dark surfaces, blue on light ones. */
+class LogoView(ctx: Context, private val onLight: Boolean) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val src = Rect(); private val dst = Rect()
     override fun onDraw(c: Canvas) {
-        val b = bmp ?: BitmapFactory.decodeResource(resources, R.drawable.typix_logo).also { bmp = it } ?: return
+        val b = (if (onLight) blue else white) ?: BitmapFactory.decodeResource(resources, if (onLight) R.drawable.typix_mark_blue else R.drawable.typix_mark_white)
+            .also { if (onLight) blue = it else white = it } ?: return
         src.set(0, 0, b.width, b.height); dst.set(0, 0, width, height)
         c.drawBitmap(b, src, dst, p)
     }
-    companion object { @Volatile private var bmp: Bitmap? = null }
+    companion object { @Volatile private var white: Bitmap? = null; @Volatile private var blue: Bitmap? = null }
 }

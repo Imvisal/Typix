@@ -104,7 +104,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         }
         iconPanels.clear(); iconBoxes.clear(); emojiCells.clear()
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        bar.addView(LogoView(this, th.accent).apply { setOnClickListener { togglePanel(4) } },
+        bar.addView(LogoView(this, lumaOf(th.bg) > 140).apply { setOnClickListener { togglePanel(4) } },
             LinearLayout.LayoutParams(dp(34), dp(34)).apply { setMargins(dp(8), 0, dp(8), 0) })
         tabEn = TabView(this, "En", 16f) { setLang(false) }
         tabSi = TabView(this, "සිං", 17f) { setLang(true) }

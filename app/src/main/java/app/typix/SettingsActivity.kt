@@ -244,7 +244,7 @@ class SettingsActivity : Activity() {
         // header: wordmark + account button
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val mark = SpannableString("typix.").apply { setSpan(ForegroundColorSpan(th.accent), 5, 6, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-        head.addView(LogoView(this, th.accent), LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
+        head.addView(LogoView(this, !dark), LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(10) })
         head.addView(tv(mark, 36f, 700).apply { letterSpacing = -0.03f }, LinearLayout.LayoutParams(0, -2, 1f))
         val signedIn = CloudSync.signedIn(this)
         val mode = FrameLayout(this).apply {
@@ -564,7 +564,7 @@ class SettingsActivity : Activity() {
         k = card(); k.setPadding(dp(20), dp(16), dp(20), dp(16))
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
         val ab = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        ab.addView(LogoView(this, th.accent), LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) })
+        ab.addView(LogoView(this, !dark), LinearLayout.LayoutParams(dp(52), dp(52)).apply { rightMargin = dp(14) })
         ab.addView(tv("Typix $ver", 17f, 600), LinearLayout.LayoutParams(0, -2, 1f))
         k.addView(ab, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         k.addView(tv("Nothing you type leaves this phone. Only your keyboard settings are saved to your account, and only if you sign in. Voice typing uses your phone's own speech recognizer.", 14f, 400, soft).apply { setLineSpacing(0f, 1.1f) })
