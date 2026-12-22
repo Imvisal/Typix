@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -427,11 +428,23 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             icons.add(iv); boxes.add(fl)
             tabs.addView(fl, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(1), 0, dp(1), 0) })
         }
+        // delete key lives in the category bar (hold to repeat), so the grid gets the freed space: 3 full rows of emojis
+        val delRun = object : Runnable { override fun run() { onBackspace(); tabs.postDelayed(this, 55) } }
+        val del = FrameLayout(this).apply {
+            addView(TextView(this@TypixIME).apply { text = "⌫"; textSize = 20f; setTextColor(th.text); gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(th.key) }
+            setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { onBackspace(); tabs.postDelayed(delRun, 400) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tabs.removeCallbacks(delRun)
+                }
+                true
+            }
+        }
+        tabs.addView(del, LinearLayout.LayoutParams(0, dp(38), 1.3f).apply { setMargins(dp(3), 0, dp(1), 0) })
         col.addView(tabs, LinearLayout.LayoutParams(-1, dp(42)).apply { setMargins(dp(4), 0, dp(4), 0) })
-        col.addView(View(this).apply { setBackgroundColor(th.key) }, LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(8), dp(3), dp(8), 0) })
-        col.addView(title, LinearLayout.LayoutParams(-1, -2))
+        col.addView(View(this).apply { setBackgroundColor(th.key) }, LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(8), dp(3), dp(8), dp(2)) })
         col.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
-        col.addView(bottom("⌫" to { onBackspace() }), LinearLayout.LayoutParams(-1, dp(44)))
         select(emojiCat)
     }
 
