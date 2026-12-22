@@ -138,7 +138,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         val mid = FrameLayout(this)
         mid.addView(voiceHint, FrameLayout.LayoutParams(-1, -1))
         mid.addView(buildChip(), FrameLayout.LayoutParams(-2, dp(32), Gravity.CENTER))
-        mid.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> chipLabel.visibility = if (r - l < dp(92)) View.GONE else View.VISIBLE }   // narrow phone: picture / icon only
+        mid.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> chipLabel.visibility = if (r - l < dp(92) && chipThumb.visibility == View.VISIBLE) View.GONE else View.VISIBLE }   // narrow phone: picture only (a text chip always keeps its text)
         bar.addView(mid, LinearLayout.LayoutParams(0, -1, 1f))
         tool(IconView.TUNE, 0, onLong = { togglePanel(4) }) { openApp() }     // long-press: tools menu (clipboard / text editor / settings)
         topBar = bar
@@ -235,7 +235,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         }
         chipIcon = IconView(this, IconView.CLIP, th.accent)
         chipLabel = TextView(this).apply {
-            text = "Paste"; textSize = 14f; maxLines = 1; gravity = Gravity.CENTER_VERTICAL
+            text = "Paste"; textSize = 14f; maxLines = 1; gravity = Gravity.CENTER_VERTICAL; ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(th.text); typeface = Fonts.get(this@TypixIME, 600); setPadding(dp(6), 0, 0, 0)
         }
         pasteChip = LinearLayout(this).apply {
@@ -262,6 +262,9 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             chipThumb.setImageDrawable(null)
             chipThumb.visibility = if (u != null) View.VISIBLE else View.GONE
             chipIcon.visibility = if (u != null) View.GONE else View.VISIBLE
+            // text: show what was copied (start of it, one line); picture: just "Paste" next to its thumbnail
+            chipLabel.text = if (u != null) "Paste" else (c.text ?: "").trim().replace(Regex("\\s+"), " ").take(40)
+            if (u == null) chipLabel.visibility = View.VISIBLE
             if (u != null) Thread {
                 val bmp = loadThumb(u)
                 chipHandler.post { if (chipShown === c && bmp != null) chipThumb.setImageBitmap(bmp) }
