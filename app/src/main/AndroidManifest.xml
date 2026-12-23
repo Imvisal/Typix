@@ -5,6 +5,9 @@
     <!-- Microphone is only used when you tap the mic for voice typing. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Only for the optional "Screenshot suggestion" (off by default): lets the Paste button offer the screenshot you just took. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
     <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:label="@string/app_name" android:allowBackup="true" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -16,6 +19,12 @@
         </activity>
         <activity android:name=".MicPermissionActivity" android:exported="false" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <activity android:name=".PhotoPermissionActivity" android:exported="false" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- Pictures from the clipboard panel are handed to other apps through this (private cache folder, access granted per paste) -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.clips" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/clip_paths"/>
+        </provider>
         <!-- Firebase starts only when you open Settings, so the keyboard itself starts as fast as before -->
         <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove"/>
         <service android:name=".TypixIME" android:label="@string/app_name"

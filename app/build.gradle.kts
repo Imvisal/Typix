@@ -20,6 +20,8 @@ android {
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // FileProvider: hands pictures from the clipboard panel to other apps
+    implementation("androidx.core:core:1.12.0")
     // Only used by the optional "Sign in with Google" settings sync (SettingsActivity); the keyboard itself never touches the network.
     implementation(platform("com.google.firebase:firebase-bom:33.5.1"))
     implementation("com.google.firebase:firebase-auth")
