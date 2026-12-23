@@ -84,12 +84,12 @@ object ClipStore {
         val c = ctx ?: return
         val clip = cm?.primaryClip ?: return
         if (clip.itemCount == 0) return
-        val raw = rawStamp(clip); val sig = sigOf(clip)
-        if (raw == seenRaw && sig == seenSig) return                // already taken
-        seenRaw = raw; seenSig = sig
+        val rawTs = rawStamp(clip); val sig = sigOf(clip)
+        if (rawTs == seenRaw && sig == seenSig) return              // already taken
+        seenRaw = rawTs; seenSig = sig
         if (System.currentTimeMillis() - selfSetAt < 1500) return   // we put a picture on the clipboard ourselves (pasting from the panel)
         if (clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) { latest = null; fire(); return }
-        val stamp = wallOf(raw)
+        val stamp = wallOf(rawTs)
         val item = clip.getItemAt(0) ?: return
         val u = item.uri
         val image = imageMime(c, clip, item)
