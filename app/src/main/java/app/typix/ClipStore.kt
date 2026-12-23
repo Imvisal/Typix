@@ -32,7 +32,7 @@ object ClipStore {
         private set
     /** Called (on the main thread) when the chip's clip changed. */
     var onChange: (() -> Unit)? = null
-    const val CHIP_MS = 10 * 60_000L
+    const val CHIP_MS = 3 * 60_000L          // a copy is offered on the chip for 3 minutes (also after the keyboard is closed and opened again)
     private const val MAX_PICS = 12
     private const val MAX_PIC_BYTES = 12L * 1024 * 1024
     private var selfSetAt = 0L
@@ -151,12 +151,13 @@ object ClipStore {
     }
 
     /** A screenshot found by ShotWatcher: keep a copy and offer it on the chip (unless something newer was copied). */
-    fun addShot(c: Context, src: Uri, mime: String, time: Long) {
-        val f = savePic(c, src, mime) ?: return
+    fun addShot(c: Context, src: Uri, mime: String, time: Long): Boolean {
+        val f = savePic(c, src, mime) ?: return false        // not readable yet (still being written): try again later
         val cur = latest
-        if (cur != null && cur.time > time) return
+        if (cur != null && cur.time > time) return true      // something newer was copied since
         latest = Clip(time, null, picUri(c, f), mime).also { it.file = f }
         fire()
+        return true
     }
 
     fun pictures(c: Context): List<File> =

@@ -60,8 +60,9 @@ object ShotWatcher {
                         val path = cur.getString(4) ?: ""
                         if (!(name + " " + path).contains("screenshot", ignoreCase = true)) continue
                         if (id != lastId) {
-                            lastId = id
-                            ClipStore.addShot(app, ContentUris.withAppendedId(img, id), mime, added * 1000)
+                            val now = System.currentTimeMillis()
+                            val t = if (now - added * 1000 < 60_000) now else added * 1000     // just taken: it is the newest thing there is
+                            if (ClipStore.addShot(app, ContentUris.withAppendedId(img, id), mime, t)) lastId = id
                         }
                         break
                     }

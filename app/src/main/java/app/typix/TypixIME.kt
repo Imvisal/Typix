@@ -727,11 +727,6 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) { stopVoice(); super.onFinishInputView(finishingInput) }
 
-    /** The chip was on screen and the keyboard got closed without tapping it: it was offered once, so it does not come back on the next open. */
-    override fun onWindowHidden() {
-        if (::pasteChip.isInitialized && pasteChip.visibility == View.VISIBLE) { ClipStore.consume(); refreshChip() }
-        super.onWindowHidden()
-    }
     override fun onFinishInput() { stopVoice(); buf.setLength(0); enBuf.setLength(0); super.onFinishInput() }
 
     /** English: start of sentence / field asks for capitals -> one-shot Shift, like a normal keyboard. */
