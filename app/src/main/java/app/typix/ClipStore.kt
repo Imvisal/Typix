@@ -32,7 +32,7 @@ object ClipStore {
         private set
     /** Called (on the main thread) when the chip's clip changed. */
     var onChange: (() -> Unit)? = null
-    const val CHIP_MS = 30 * 60_000L
+    const val CHIP_MS = 10 * 60_000L
     private const val MAX_PICS = 12
     private const val MAX_PIC_BYTES = 12L * 1024 * 1024
     private var selfSetAt = 0L
