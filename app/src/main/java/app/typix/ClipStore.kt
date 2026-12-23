@@ -32,7 +32,7 @@ object ClipStore {
         private set
     /** Called (on the main thread) when the chip's clip changed. */
     var onChange: (() -> Unit)? = null
-    const val CHIP_MS = 3 * 60_000L          // a copy is offered on the chip for 3 minutes (also after the keyboard is closed and opened again)
+    const val CHIP_MS = 10 * 60_000L
     private const val MAX_PICS = 12
     private const val MAX_PIC_BYTES = 12L * 1024 * 1024
     private var selfSetAt = 0L
@@ -54,33 +54,42 @@ object ClipStore {
     fun consume() { latest?.used = true }
     private fun fire() { main.post { onChange?.invoke() } }
 
-    /** Elapsed-realtime clip timestamp -> wall clock. */
+    /** Clip timestamp -> wall clock (it is epoch-based on some phones and boot-based on others). */
     private fun wallOf(ts: Long): Long {
         val now = System.currentTimeMillis()
-        return if (ts <= 0) now else (now - (SystemClock.elapsedRealtime() - ts)).coerceAtMost(now)
+        if (ts <= 0) return now
+        if (Math.abs(now - ts) < 7L * 86_400_000L) return ts.coerceAtMost(now)
+        return (now - (SystemClock.elapsedRealtime() - ts)).coerceAtMost(now)
     }
+
+    // Which copy was already taken into the chip (compared as-is, so it does not matter how the timestamp is counted).
+    private var seenRaw = Long.MIN_VALUE
+    private var seenSig = ""
+    private fun sigOf(clip: ClipData): String {
+        val x = clip.getItemAt(0)
+        val v = x.uri?.toString() ?: x.text?.toString() ?: ""
+        return v.length.toString() + ":" + v.hashCode()
+    }
+    private fun rawStamp(clip: ClipData): Long = if (Build.VERSION.SDK_INT >= 26) (clip.description?.timestamp ?: 0L) else 0L
 
     /** Keyboard opened: pick up whatever is on the clipboard now (copied while the keyboard was not running, or before it started). */
     fun sync() {
-        val m = cm ?: return
-        val d = try { m.primaryClipDescription } catch (e: Exception) { null } ?: return
-        val cur = latest
-        if (cur != null) {
-            if (Build.VERSION.SDK_INT < 26) return
-            if (wallOf(d.timestamp) <= cur.time + 2000) return      // same copy as the chip already has
-        }
+        val clip = try { cm?.primaryClip } catch (e: Exception) { null } ?: return
+        if (clip.itemCount == 0) return
+        if (rawStamp(clip) == seenRaw && sigOf(clip) == seenSig) return      // the same copy as before: nothing new
         read()
     }
 
     private fun read() {
         val c = ctx ?: return
-        if (System.currentTimeMillis() - selfSetAt < 1500) return   // we put a picture on the clipboard ourselves (pasting from the panel)
         val clip = cm?.primaryClip ?: return
         if (clip.itemCount == 0) return
+        val raw = rawStamp(clip); val sig = sigOf(clip)
+        if (raw == seenRaw && sig == seenSig) return                // already taken
+        seenRaw = raw; seenSig = sig
+        if (System.currentTimeMillis() - selfSetAt < 1500) return   // we put a picture on the clipboard ourselves (pasting from the panel)
         if (clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) { latest = null; fire(); return }
-        val stamp = if (Build.VERSION.SDK_INT >= 26) wallOf(clip.description?.timestamp ?: 0L) else System.currentTimeMillis()
-        val cur = latest
-        if (cur != null && stamp <= cur.time + 2000) return
+        val stamp = wallOf(raw)
         val item = clip.getItemAt(0) ?: return
         val u = item.uri
         val image = imageMime(c, clip, item)
