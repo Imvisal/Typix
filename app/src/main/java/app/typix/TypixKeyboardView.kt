@@ -340,17 +340,29 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
             else (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
         } catch (e: Exception) { null }
     }
+    private val hasVib by lazy { try { vibrator?.hasVibrator() == true } catch (e: Exception) { false } }
+    private val hasAmp by lazy { try { vibrator?.hasAmplitudeControl() == true } catch (e: Exception) { false } }
+    private val effects = arrayOfNulls<Any>(6)          // VibrationEffect (Android 8+), kept as Any so older phones never load that class
 
-    /** Key vibration straight from the phone's vibrator (does not depend on the system "touch feedback" setting). */
+    /**
+     * Key vibration straight from the phone's vibrator (does not depend on the system "touch feedback" setting).
+     * Talking to the vibrator and the audio service takes a few milliseconds each, so it runs on its own thread:
+     * the key lights up and the next touch is handled without waiting for it.
+     */
     private fun buzz(long: Boolean) {
         if (!vibrate) return
+        val st = vibStrength
+        Fx.post { doBuzz(st, long) }
+    }
+    private fun doBuzz(st: Int, long: Boolean) {
         val v = vibrator ?: return
         try {
-            if (!v.hasVibrator()) return
-            val ms = (longArrayOf(9, 16, 26)[vibStrength] * (if (long) 2 else 1))
+            if (!hasVib) return
+            val ms = (longArrayOf(9, 16, 26)[st] * (if (long) 2 else 1))
             if (Build.VERSION.SDK_INT >= 26) {
-                val amp = if (v.hasAmplitudeControl()) intArrayOf(70, 150, 255)[vibStrength] else VibrationEffect.DEFAULT_AMPLITUDE
-                v.vibrate(VibrationEffect.createOneShot(ms, amp))
+                val slot = st * 2 + (if (long) 1 else 0)
+                val e = (effects[slot] as? VibrationEffect) ?: VibrationEffect.createOneShot(ms, if (hasAmp) intArrayOf(70, 150, 255)[st] else VibrationEffect.DEFAULT_AMPLITUDE).also { effects[slot] = it }
+                v.vibrate(e)
             } else v.vibrate(ms)
         } catch (e: Exception) { }
     }
@@ -360,11 +372,17 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     /** Vibration and key sound (system sounds only; they follow the phone's "touch sounds" setting). */
     private fun feedback(code: Int = 0) {
         buzz(false)
-        when (soundStyle) {
-            1 -> audio.playSoundEffect(AudioManager.FX_KEY_CLICK)
-            2 -> audio.playSoundEffect(when (code) {
-                -1 -> AudioManager.FX_KEYPRESS_SPACEBAR; -2 -> AudioManager.FX_KEYPRESS_DELETE
-                -3 -> AudioManager.FX_KEYPRESS_RETURN; else -> AudioManager.FX_KEYPRESS_STANDARD })
+        val style = soundStyle
+        if (style == 0) return
+        Fx.post {
+            try {
+                when (style) {
+                    1 -> audio.playSoundEffect(AudioManager.FX_KEY_CLICK)
+                    2 -> audio.playSoundEffect(when (code) {
+                        -1 -> AudioManager.FX_KEYPRESS_SPACEBAR; -2 -> AudioManager.FX_KEYPRESS_DELETE
+                        -3 -> AudioManager.FX_KEYPRESS_RETURN; else -> AudioManager.FX_KEYPRESS_STANDARD })
+                }
+            } catch (e: Exception) { }
         }
     }
 
@@ -408,7 +426,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
 
     private fun press(id: Int, k: Key, x: Float, y: Float, single: Boolean) {
         pk[id] = k; fired[id] = false; startX[id] = x; startY[id] = y; lastX[id] = x; lastY[id] = y
-        feedback(k.code); repaint(k)
+        repaint(k); feedback(k.code)
         when {
             k.code == -2 -> { fired[id] = true; l.onBackspace(); postDelayed(rep, 400) }
             k.code == -1 && swipeCursor -> { spaceId = id; spaceAcc = 0f }
@@ -441,7 +459,7 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) resetTouch()
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) { resetTouch(); requestUnbufferedDispatch(e) }   // touch events arrive as they happen, not batched per frame
                 val i = e.actionIndex; val id = e.getPointerId(i)
                 if (id >= maxP) return true
                 // a new finger: make sure earlier fingers' keys fire first, so typing order is kept
@@ -486,4 +504,13 @@ class TypixKeyboardView(ctx: Context, private val l: Listener) : View(ctx) {
         }
         return true
     }
+}
+
+/** One small background thread for key vibration / sound, shared by the keyboard (created on first use). */
+private object Fx {
+    private val handler: android.os.Handler by lazy {
+        val t = android.os.HandlerThread("typix-fx", android.os.Process.THREAD_PRIORITY_FOREGROUND); t.start()
+        android.os.Handler(t.looper)
+    }
+    fun post(f: () -> Unit) { handler.post { f() } }
 }

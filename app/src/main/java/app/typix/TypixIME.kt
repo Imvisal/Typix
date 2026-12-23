@@ -519,9 +519,15 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         panelOn = on; syncTop()
         emojiRow.visibility = if (showEmojiRow) View.VISIBLE else View.GONE
         val extra = if (on && prefEmojiRow && !secure) dp(40) else 0
-        body.layoutParams = LinearLayout.LayoutParams(-1, bodyH() + extra)
+        val bh = bodyH() + extra
+        if (body.layoutParams?.height != bh) body.layoutParams = LinearLayout.LayoutParams(-1, bh)      // same height: no new layout pass
     }
-    private fun showKeys() { panel = 0; setPanelMode(false); body.removeAllViews(); keys?.let { body.addView(it) }; refreshIcons() }
+    private fun showKeys() {
+        panel = 0; setPanelMode(false)
+        val k = keys
+        if (!(k != null && body.childCount == 1 && body.getChildAt(0) === k)) { body.removeAllViews(); k?.let { body.addView(it) } }   // keys already showing: leave them alone
+        refreshIcons()
+    }
     private fun panelBase() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPanelMode(true); body.removeAllViews(); body.addView(this, FrameLayout.LayoutParams(-1, -1)) }
     private fun bottom(vararg extra: Pair<String, () -> Unit>) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
