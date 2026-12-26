@@ -73,7 +73,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             Emojis.smileys; Emojis.people; Emojis.animals; Emojis.food; Emojis.activities; Emojis.travel; Emojis.objects; Emojis.symbols; Emojis.flags
         }.apply { priority = Thread.MIN_PRIORITY; start() }
     }
-    override fun onDestroy() { voice?.destroy(); ClipStore.onChange = null; ShotWatcher.stop(this); chipHandler.removeCallbacksAndMessages(null); ClipStore.stop(); super.onDestroy() }
+    override fun onDestroy() { voice?.destroy(); ClipStore.onChange = null; ClipStore.closeSession(); ShotWatcher.stop(this); chipHandler.removeCallbacksAndMessages(null); ClipStore.stop(); super.onDestroy() }
     override fun onEvaluateFullscreenMode() = false
 
     // ---------- views ----------
@@ -714,6 +714,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        ClipStore.openSession()
         if (::th.isInitialized && Prefs.theme(this).name != th.name) { setInputView(onCreateInputView()); return }
         if (::th.isInitialized) applyNav()
         rootView?.let { clearBehind(it) }
@@ -721,7 +722,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         if (::body.isInitialized) {
             showKeys(); keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
             refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift()
-            ClipStore.sync(); ShotWatcher.start(this); ShotWatcher.check(this); refreshChip()
+            ShotWatcher.start(this); ShotWatcher.check(this); refreshChip()
         }
     }
 
@@ -733,11 +734,8 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) { stopVoice(); super.onFinishInputView(finishingInput) }
 
-    /** The chip was on screen and the keyboard got closed without tapping it: it was offered once, so it does not come back on the next open. */
-    override fun onWindowHidden() {
-        if (::pasteChip.isInitialized && pasteChip.visibility == View.VISIBLE) { ClipStore.consume(); refreshChip() }
-        super.onWindowHidden()
-    }
+    /** The keyboard was closed: the next open is a new session for the paste chip. */
+    override fun onWindowHidden() { ClipStore.closeSession(); super.onWindowHidden() }
     override fun onFinishInput() { stopVoice(); buf.setLength(0); enBuf.setLength(0); super.onFinishInput() }
 
     /** English: start of sentence / field asks for capitals -> one-shot Shift, like a normal keyboard. */

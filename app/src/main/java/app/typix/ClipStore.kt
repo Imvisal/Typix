@@ -25,6 +25,8 @@ object ClipStore {
     /** The newest copy (text, or a picture / screenshot) for the "Paste" chip. Kept in memory only. */
     class Clip(val time: Long, val text: String?, val uri: Uri?, val mime: String?) {
         @Volatile var used = false          // dismissed with the little cross
+        @Volatile var opensLeft = 1         // how many more times the keyboard may be opened with this copy still on the chip
+        @Volatile var shown = inSession     // may the chip show in the keyboard session that is open now?
         @Volatile var file: File? = null    // our own private copy of the picture, when there is one
     }
     @Volatile
@@ -48,10 +50,24 @@ object ClipStore {
     /** The copy that the Paste chip should offer right now, or null (nothing new, dismissed, too old, or the chip is switched off). */
     fun fresh(c: Context): Clip? {
         val l = latest ?: return null
-        if (l.used || System.currentTimeMillis() - l.time >= CHIP_MS) return null
+        if (l.used || !l.shown || System.currentTimeMillis() - l.time >= CHIP_MS) return null
         return if (Prefs.bool(c, "pastechip", true)) l else null
     }
     fun consume() { latest?.used = true }
+
+    /**
+     * Keyboard sessions (open ... close). A copy made while the keyboard is open shows now and once more on the next open;
+     * a copy made while it was closed shows on the first open only.
+     */
+    @Volatile var inSession = false
+        private set
+    fun openSession() {
+        if (inSession) return
+        sync()                                   // something copied while the keyboard was closed becomes the chip's copy now (not shown yet)
+        inSession = true
+        latest?.let { if (it.opensLeft > 0) { it.opensLeft--; it.shown = true } else it.shown = false }
+    }
+    fun closeSession() { inSession = false }
     private fun fire() { main.post { onChange?.invoke() } }
 
     /** Clip timestamp -> wall clock (it is epoch-based on some phones and boot-based on others). */
