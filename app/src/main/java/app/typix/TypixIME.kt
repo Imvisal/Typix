@@ -27,6 +27,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private var sinhala = true
     private var secure = false
     private var otpKeyword = false; private var otpNumeric = false      // the box says it wants a code / it is a number box
+    private var numeric = false      // number / phone field, or a passcode / OTP / PIN field: show the number pad
     private var selecting = false
     private val buf = StringBuilder()      // Singlish being composed
     private val enBuf = StringBuilder()    // English word being typed (for completions)
@@ -97,8 +98,12 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         prefEn = Prefs.bool(this, "ensugg", true); prefEmojiRow = Prefs.bool(this, "emojirow", true)
         prefAutoCap = Prefs.bool(this, "autocap", true); prefDblSpace = Prefs.bool(this, "dblspace", true)
         prefAutocorrect = Prefs.bool(this, "autocorrect", true)
-        val sl = Prefs.int(this, "startlang", 0)
-        if (sl != lastStartLang) { lastStartLang = sl; sinhala = sl == 0; keys?.sinhala = sinhala }
+        val sl = Prefs.int(this, "startlang", 2)          // 0 = Sinhala, 1 = English, 2 = last used
+        if (sl == 2) {
+            val last = Prefs.int(this, "lastlang", 0) == 0   // saved every time the language is switched, so it survives the keyboard being closed / restarted
+            lastStartLang = sl
+            if (last != sinhala) { sinhala = last; keys?.sinhala = sinhala }
+        } else if (sl != lastStartLang) { lastStartLang = sl; sinhala = sl == 0; keys?.sinhala = sinhala }
     }
 
     override fun onCreateInputView(): View {
@@ -396,7 +401,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         if (!first) return s
         val ic = currentInputConnection ?: return s
         val before = ic.getTextBeforeCursor(1, 0)?.toString().orEmpty()
-        if (!sinhala && prefAutoCap && ic.getCursorCapsMode(inputType) != 0 && s.isNotEmpty()) s = s.substring(0, 1).uppercase() + s.substring(1)
+        if (!sinhala && prefAutoCap && s.isNotEmpty() && wantsCaps(ic)) s = s.substring(0, 1).uppercase() + s.substring(1)
         if (before.isNotEmpty() && !before[0].isWhitespace() && before[0] !in "([{\"'") s = " $s"
         return s
     }
@@ -727,8 +732,25 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         editorMimes = mimesOf(info)
         otpKeyword = Otp.looksLikeCodeField(listOfNotNull(info?.hintText, info?.label).joinToString(" "))
         otpNumeric = cls == InputType.TYPE_CLASS_NUMBER
+        numeric = wantsNumpad(info)
         val io = info?.imeOptions ?: 0
         imeAction = if (io and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else io and EditorInfo.IME_MASK_ACTION
+    }
+
+    private val codeHint = Regex("\\b(otp|pin|passcode|pass code|verification code|security code|one[- ]time|cvv|cvc)\\b", RegexOption.IGNORE_CASE)
+
+    /** Number pad for number / phone / date fields, and for text fields whose hint or label says passcode, OTP, PIN, verification code ... ("ABC" is always there for letters). */
+    private fun wantsNumpad(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val t = info.inputType
+        when (t and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> return true
+            InputType.TYPE_CLASS_TEXT -> {
+                if (t and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) return false
+                return codeHint.containsMatchIn("${info.hintText ?: ""} ${info.label ?: ""}")
+            }
+        }
+        return false
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
@@ -739,7 +761,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         rootView?.let { clearBehind(it) }
         loadPrefs(); applyHand()
         if (::body.isInitialized) {
-            showKeys(); keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
+            showKeys(); keys?.numpad = numeric; keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
             refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift()
             ShotWatcher.start(this); ShotWatcher.check(this); refreshChip(); chipHandler.post { tryAutoFillOtp() }
         }
@@ -748,6 +770,8 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     /** The editor moved the cursor away from the word we were composing (user tapped elsewhere): forget that word, never re-insert it. */
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // cursor is at the very start of the field (new field, message just sent, everything deleted): next English letter is a capital
+        if (newSelStart == 0 && newSelEnd == 0 && !sinhala && !secure && prefAutoCap) autoShift()
         if (buf.isNotEmpty() && candidatesStart >= 0 && (newSelStart < candidatesStart || newSelStart > candidatesEnd)) { buf.setLength(0); updateStrip() }
     }
 
@@ -760,12 +784,23 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     /** English: start of sentence / field asks for capitals -> one-shot Shift, like a normal keyboard. */
     private fun autoShift() {
         val k = keys ?: return
-        if (sinhala || secure || !prefAutoCap) { k.setAutoShift(false); return }
-        val m = currentInputConnection?.getCursorCapsMode(inputType) ?: 0
-        k.setAutoShift(m != 0)
+        if (sinhala || secure || numeric || !prefAutoCap) { k.setAutoShift(false); return }
+        val ic = currentInputConnection
+        k.setAutoShift(ic != null && wantsCaps(ic))
+    }
+
+    /** Start of a field or sentence? Asked with the sentence flag forced on, so it also works in chat / search boxes that never ask for capitals. Not in email, web address or filter fields. */
+    private fun wantsCaps(ic: InputConnection): Boolean {
+        var req = inputType
+        val v = inputType and InputType.TYPE_MASK_VARIATION
+        if ((inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+            v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS && v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            v != InputType.TYPE_TEXT_VARIATION_URI && v != InputType.TYPE_TEXT_VARIATION_FILTER) req = req or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        return ic.getCursorCapsMode(req) != 0
     }
 
     private fun setLang(s: Boolean) {
+        Prefs.setInt(this, "lastlang", if (s) 0 else 1)      // remembered, so the keyboard opens in this language next time
         flush(); enBuf.setLength(0); sinhala = s; keys?.sinhala = s
         if (panel != 0) showKeys()
         keys?.showLetters()
@@ -843,6 +878,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             if (enBuf.isNotEmpty()) enBuf.setLength(enBuf.length - 1)
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             updateStrip()
+            if (!sinhala && enBuf.isEmpty()) autoShift()      // deleted back to a sentence start: capital letter again
         }
     }
 
