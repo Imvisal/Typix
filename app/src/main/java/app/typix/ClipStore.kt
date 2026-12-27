@@ -54,8 +54,6 @@ object ClipStore {
         return if (Prefs.bool(c, "pastechip", true)) l else null
     }
     fun consume() { latest?.used = true }
-    /** A text offered to the chip without being on the clipboard (a code read from a message). Kept in memory only. */
-    fun offerText(t: String) { latest = Clip(System.currentTimeMillis(), t, null, null); fire() }
 
     /**
      * Keyboard sessions (open ... close). A copy made while the keyboard is open shows now and once more on the next open;
@@ -120,6 +118,7 @@ object ClipStore {
                 else -> null
             }
             fire()
+            if (raw != null) Otp.fromCopy(raw)?.let { Otp.offer(it) }      // a copied one-time code: may be typed into a code box (if switched on)
         }
 
         if (image != null && u != null) {

@@ -22,4 +22,7 @@ class OtpTest {
         assertFalse(Otp.looksLikeCodeField("Postal code"))
         assertFalse(Otp.looksLikeCodeField("Search"))
     }
+    @Test fun copiedDigits() = assertEquals("482913", Otp.fromCopy(" 482913 "))
+    @Test fun copiedMessage() = assertEquals("4829", Otp.fromCopy("Your OTP is 4829. Valid for 5 minutes."))
+    @Test fun copiedOther() { assertNull(Otp.fromCopy("hello there")); assertNull(Otp.fromCopy("12")) }
 }

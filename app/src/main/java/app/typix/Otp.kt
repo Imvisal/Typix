@@ -1,11 +1,10 @@
 package app.typix
 
 import android.content.Context
-import androidx.core.app.NotificationManagerCompat
 
 /**
- * One-time codes from text messages (opt-in: Settings > Clipboard > "Fill codes from messages", needs Notification access).
- * The code is kept in memory for a few minutes only; the message itself is never stored and nothing leaves the phone.
+ * One-time codes you copy (for example with "Copy code" on a text message notification).
+ * Opt-in: Settings > Clipboard > "Type a copied code in for me". The code is kept in memory for a few minutes only; nothing leaves the phone.
  */
 object Otp {
     class Code(val code: String, val at: Long) { @Volatile var used = false }
@@ -17,8 +16,7 @@ object Otp {
     const val KEEP_MS = 5 * 60_000L
     const val NUMERIC_FIELD_MS = 2 * 60_000L
 
-    fun enabled(c: Context): Boolean =
-        Prefs.bool(c, "otpauto", false) && NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName)
+    fun enabled(c: Context): Boolean = Prefs.bool(c, "otpfill", false)
 
     fun offer(code: String) {
         latest = Code(code, System.currentTimeMillis())
@@ -28,6 +26,13 @@ object Otp {
     fun fresh(): Code? {
         val l = latest ?: return null
         return if (l.used || System.currentTimeMillis() - l.at > KEEP_MS) null else l
+    }
+
+    /** A copied text that is a code: just digits (4-8), or a short message that talks about a code. */
+    fun fromCopy(text: String): String? {
+        val t = text.trim()
+        if (t.matches(Regex("\\d{4,8}"))) return t
+        return if (t.length <= 200) parse(t) else null
     }
 
     // ---------- reading a code out of a message ----------
