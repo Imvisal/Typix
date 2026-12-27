@@ -31,7 +31,7 @@ object Otp {
     }
 
     // ---------- reading a code out of a message ----------
-    private val keyword = Regex("(otp|one[- ]?time|verification|verify|passcode|pass code|security code|auth(entication)? code|login code|confirmation code|activation code|\\bcode\\b|\\bpin\\b|2fa|කේත)", RegexOption.IGNORE_CASE)
+    private val keyword = Regex("(\\botp\\b|one[- ]?time|verification|verify|passcode|pass code|security code|auth(entication)? code|login code|confirmation code|activation code|\\bcode\\b|\\bpin\\b|2fa|කේත)", RegexOption.IGNORE_CASE)
     private val split = Regex("\\b(\\d{3})[ -](\\d{3})\\b")
     private val digits = Regex("(?<![\\d.,])(\\d{4,8})(?!\\d)(?![.,]\\d)")
 
@@ -44,7 +44,7 @@ object Otp {
     }
 
     // ---------- is this text box asking for a code? ----------
-    private val fieldWord = Regex("(otp|one[- ]?time|verif|passcode|pass code|security code|sms|authenticat|2fa|confirmation code|activation|\\bcode\\b)", RegexOption.IGNORE_CASE)
+    private val fieldWord = Regex("(\\botp\\b|one[- ]?time|verif|passcode|pass code|security code|sms|authenticat|2fa|confirmation code|activation|\\bcode\\b)", RegexOption.IGNORE_CASE)
     private val notCode = Regex("(promo|coupon|zip|postal|post code|country|area|referral|invite|voucher|gift)", RegexOption.IGNORE_CASE)
     fun looksLikeCodeField(label: String): Boolean = fieldWord.containsMatchIn(label) && !notCode.containsMatchIn(label)
 }
