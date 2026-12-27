@@ -699,11 +699,11 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     }
 
     /**
-     * A one-time code arrived by text message: type it into the box if it is asking for a code (or a number box right after the message came),
-     * but only into an empty box. Otherwise it waits on the Paste button.
+     * A one-time code arrived by text message. It is always offered on the Paste button; only if "Type the code in for me" is on
+     * it is also typed into an empty box that asks for a code (or a number box right after the message came).
      */
     private fun tryAutoFillOtp() {
-        if (!ClipStore.inSession || !Otp.enabled(this)) return
+        if (!ClipStore.inSession || !Otp.enabled(this) || !Prefs.bool(this, "otpfill", false)) return      // by default the code only waits on the Paste button
         val c = Otp.fresh() ?: return
         if (!(otpKeyword || (otpNumeric && System.currentTimeMillis() - c.at < Otp.NUMERIC_FIELD_MS))) return
         val ic = currentInputConnection ?: return
