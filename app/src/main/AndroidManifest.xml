@@ -27,6 +27,11 @@
         </provider>
         <!-- Firebase starts only when you open Settings, so the keyboard itself starts as fast as before -->
         <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove"/>
+        <!-- Only active after the user switches on "Fill codes from messages" and grants Notification access -->
+        <service android:name=".OtpListener" android:label="@string/app_name" android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
         <service android:name=".TypixIME" android:label="@string/app_name"
             android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
             <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>

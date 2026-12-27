@@ -545,6 +545,12 @@ class SettingsActivity : Activity() {
         switchRow(k, th, "shotchip", "Screenshot suggestion", "Offer your newest screenshot on the Paste button. Needs access to your photos (only screenshots are looked at).", false) { on ->
             if (on && !ShotWatcher.hasPermission(this)) startActivity(Intent(this, PhotoPermissionActivity::class.java))
         }
+        switchRow(k, th, "otpauto", "Fill codes from messages", "When a text message with a one-time code (OTP) arrives, type it into the code box for you. Needs Notification access; only the digits are used and nothing is saved or sent.", false) { on ->
+            if (on && !Otp.enabled(this)) {
+                Toast.makeText(this, "Allow Typix under Notification access", Toast.LENGTH_LONG).show()
+                try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (e: Exception) { }
+            }
+        }
         k.addView(divider())
         k.addView(tv("Clear pinned clips", 16f, 600, accentText(th)).apply {
             setPadding(0, dp(16), 0, dp(16))

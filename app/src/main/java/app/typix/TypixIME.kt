@@ -26,6 +26,7 @@ import android.widget.*
 class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private var sinhala = true
     private var secure = false
+    private var otpKeyword = false; private var otpNumeric = false      // the box says it wants a code / it is a number box
     private var selecting = false
     private val buf = StringBuilder()      // Singlish being composed
     private val enBuf = StringBuilder()    // English word being typed (for completions)
@@ -65,6 +66,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         super.onCreate()
         ClipStore.start(this)
         ClipStore.onChange = { refreshChip() }
+        Otp.onCode = { tryAutoFillOtp() }
         ShotWatcher.start(this)
         VoiceInput.restoreBeeps(this)
         // heavy loading off the UI thread: dictionaries + emoji glyph checks, so the first keystroke never waits
@@ -73,7 +75,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
             Emojis.smileys; Emojis.people; Emojis.animals; Emojis.food; Emojis.activities; Emojis.travel; Emojis.objects; Emojis.symbols; Emojis.flags
         }.apply { priority = Thread.MIN_PRIORITY; start() }
     }
-    override fun onDestroy() { voice?.destroy(); ClipStore.onChange = null; ClipStore.closeSession(); ShotWatcher.stop(this); chipHandler.removeCallbacksAndMessages(null); ClipStore.stop(); super.onDestroy() }
+    override fun onDestroy() { voice?.destroy(); ClipStore.onChange = null; Otp.onCode = null; ClipStore.closeSession(); ShotWatcher.stop(this); chipHandler.removeCallbacksAndMessages(null); ClipStore.stop(); super.onDestroy() }
     override fun onEvaluateFullscreenMode() = false
 
     // ---------- views ----------
@@ -691,6 +693,21 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         col.addView(bottom(), LinearLayout.LayoutParams(-1, dp(40)))
     }
 
+    /**
+     * A one-time code arrived by text message: type it into the box if it is asking for a code (or a number box right after the message came),
+     * but only into an empty box. Otherwise it waits on the Paste button.
+     */
+    private fun tryAutoFillOtp() {
+        if (!ClipStore.inSession || !Otp.enabled(this)) return
+        val c = Otp.fresh() ?: return
+        if (!(otpKeyword || (otpNumeric && System.currentTimeMillis() - c.at < Otp.NUMERIC_FIELD_MS))) return
+        val ic = currentInputConnection ?: return
+        if (!ic.getTextBeforeCursor(1, 0).isNullOrEmpty() || !ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+        ic.commitText(c.code, 1)
+        c.used = true; ClipStore.consume(); refreshChip()
+        hint("Code filled", 2500)
+    }
+
     private fun openApp() = startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     private fun switchKeyboard() = (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
 
@@ -708,6 +725,8 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
                 v == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || v == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
                 (cls == InputType.TYPE_CLASS_NUMBER && v == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         editorMimes = mimesOf(info)
+        otpKeyword = Otp.looksLikeCodeField(listOfNotNull(info?.hintText, info?.label).joinToString(" "))
+        otpNumeric = cls == InputType.TYPE_CLASS_NUMBER
         val io = info?.imeOptions ?: 0
         imeAction = if (io and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) 0 else io and EditorInfo.IME_MASK_ACTION
     }
@@ -722,7 +741,7 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         if (::body.isInitialized) {
             showKeys(); keys?.applySettings(); keys?.sinhala = sinhala; keys?.enterKind = enterKind()
             refreshTabs(); refreshEmojiRow(); updateStrip(); autoShift()
-            ShotWatcher.start(this); ShotWatcher.check(this); refreshChip()
+            ShotWatcher.start(this); ShotWatcher.check(this); refreshChip(); chipHandler.post { tryAutoFillOtp() }
         }
     }
 
