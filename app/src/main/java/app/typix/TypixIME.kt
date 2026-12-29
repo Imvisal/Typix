@@ -147,6 +147,8 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         val mid = FrameLayout(this)
         mid.addView(voiceHint, FrameLayout.LayoutParams(-1, -1))
         mid.addView(buildChip(), FrameLayout.LayoutParams(-2, dp(32), Gravity.CENTER))
+        autoBar = LinearLayout(this).apply { gravity = Gravity.CENTER; visibility = View.GONE }
+        mid.addView(autoBar, FrameLayout.LayoutParams(-2, -1, Gravity.CENTER))
         mid.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ -> if (r - l != midW) { midW = r - l; fitChip() } }
         bar.addView(mid, LinearLayout.LayoutParams(0, -1, 1f))
         tool(IconView.TUNE, 0, onLong = { togglePanel(4) }) { openApp() }     // long-press: tools menu (clipboard / text editor / settings)
@@ -267,6 +269,54 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         return pasteChip
     }
 
+    // ---------- autofill suggestions (one-time codes from messages, saved passwords ...) on the toolbar ----------
+    private var autoBar: LinearLayout? = null
+    private var autoOn = false
+
+    private fun clearAutofill() {
+        autoBar?.removeAllViews()
+        if (autoOn) { autoOn = false; refreshChip() }
+    }
+
+    /** Ask the phone's autofill service (Google, Samsung Pass ...) to send its suggestions to the keyboard (Android 11+). */
+    @androidx.annotation.RequiresApi(30)
+    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? {
+        if (!Prefs.bool(this, "autofillsug", true)) return null
+        return try {
+            val styles = androidx.autofill.inline.UiVersions.newStylesBuilder()
+                .addStyle(androidx.autofill.inline.v1.InlineSuggestionUi.newStyleBuilder().build()).build()
+            val spec = android.widget.inline.InlinePresentationSpec.Builder(android.util.Size(dp(40), dp(30)), android.util.Size(dp(260), dp(40)))
+                .setStyle(styles).build()
+            android.view.inputmethod.InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(2).build()
+        } catch (e: Exception) { null }
+    }
+
+    @androidx.annotation.RequiresApi(30)
+    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
+        val bar = autoBar ?: return false
+        val list = response.inlineSuggestions
+        bar.removeAllViews()
+        if (list.isEmpty()) { clearAutofill(); return false }
+        var shown = 0
+        for (sug in list.take(2)) {
+            val cb = java.util.function.Consumer<android.widget.inline.InlineContentView?> { v ->
+                if (v != null) {
+                    bar.addView(v, LinearLayout.LayoutParams(-2, -1).apply { leftMargin = dp(4); rightMargin = dp(4) })
+                    if (!autoOn) { autoOn = true; refreshChip() }
+                }
+            }
+            val wrap = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            try {
+                sug.inflate(this, android.util.Size(wrap, wrap), mainExecutor, cb)
+                shown++
+            } catch (e: Exception) {
+                try { sug.inflate(this, android.util.Size(dp(160), dp(36)), mainExecutor, cb); shown++ } catch (e2: Exception) { }
+            }
+        }
+        if (shown == 0) clearAutofill()
+        return shown > 0
+    }
+
     /** Give the chip's text all the room the toolbar has left. */
     private fun fitChip() {
         if (!::chipLabel.isInitialized || midW <= 0) return
@@ -281,8 +331,9 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
     private fun refreshChip() {
         if (!::pasteChip.isInitialized) return
         chipHandler.removeCallbacks(chipExpire)
-        val c = if (secure || voiceOn || !voiceHint?.text.isNullOrEmpty()) null else ClipStore.fresh(this)
-        clipBox?.visibility = if (c != null && panel != 2) View.GONE else View.VISIBLE
+        autoBar?.visibility = if (autoOn && panel != 2) View.VISIBLE else View.GONE
+        val c = if (autoOn || secure || voiceOn || !voiceHint?.text.isNullOrEmpty()) null else ClipStore.fresh(this)
+        clipBox?.visibility = if ((c != null || autoOn) && panel != 2) View.GONE else View.VISIBLE
         if (c == null) { pasteChip.visibility = View.GONE; chipShown = null; return }
         if (chipShown !== c) {
             chipShown = c
@@ -775,10 +826,10 @@ class TypixIME : InputMethodService(), TypixKeyboardView.Listener {
         if (buf.isNotEmpty() && candidatesStart >= 0 && (newSelStart < candidatesStart || newSelStart > candidatesEnd)) { buf.setLength(0); updateStrip() }
     }
 
-    override fun onFinishInputView(finishingInput: Boolean) { stopVoice(); super.onFinishInputView(finishingInput) }
+    override fun onFinishInputView(finishingInput: Boolean) { stopVoice(); clearAutofill(); super.onFinishInputView(finishingInput) }
 
     /** The keyboard was closed: the next open is a new session for the paste chip. */
-    override fun onWindowHidden() { ClipStore.closeSession(); super.onWindowHidden() }
+    override fun onWindowHidden() { ClipStore.closeSession(); clearAutofill(); super.onWindowHidden() }
     override fun onFinishInput() { stopVoice(); buf.setLength(0); enBuf.setLength(0); super.onFinishInput() }
 
     /** English: start of sentence / field asks for capitals -> one-shot Shift, like a normal keyboard. */

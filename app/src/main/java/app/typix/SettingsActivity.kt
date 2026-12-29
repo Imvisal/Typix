@@ -546,6 +546,7 @@ class SettingsActivity : Activity() {
             if (on && !ShotWatcher.hasPermission(this)) startActivity(Intent(this, PhotoPermissionActivity::class.java))
         }
         switchRow(k, th, "otpfill", "Type a copied code in for me", "After you copy a one-time code (for example \"Copy code\" on the message), type it into an empty code box. It is always on the Paste button too.", false)
+        switchRow(k, th, "autofillsug", "Autofill suggestions", "Show suggestions from your phone's autofill (one-time codes from messages, saved logins) on the toolbar. Needs an autofill service such as Google switched on in Android settings.", true)
         k.addView(divider())
         k.addView(tv("Clear pinned clips", 16f, 600, accentText(th)).apply {
             setPadding(0, dp(16), 0, dp(16))
