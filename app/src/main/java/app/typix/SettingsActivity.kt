@@ -125,17 +125,17 @@ class SettingsActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun toggle(th: Theme, k: String, def: Boolean) = ToggleView(this, Prefs.bool(this, k, def),
+    private fun toggle(th: Theme, k: String, def: Boolean, onChange: ((Boolean) -> Unit)? = null) = ToggleView(this, Prefs.bool(this, k, def),
         th.accent, if (dark) 0xFF2A3262.toInt() else 0xFFD3D8EA.toInt(), th.onAccent, if (dark) muted else 0xFFFFFFFF.toInt()
-    ) { Prefs.setBool(this, k, it) }
+    ) { Prefs.setBool(this, k, it); onChange?.invoke(it) }
 
-    private fun switchRow(c: LinearLayout, th: Theme, k: String, title: String, sub: String?, def: Boolean) {
+    private fun switchRow(c: LinearLayout, th: Theme, k: String, title: String, sub: String?, def: Boolean, onChange: ((Boolean) -> Unit)? = null) {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, dp(14)) }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(tv(title, 17f))
         if (sub != null) col.addView(tv(sub, 13f, 400, soft).apply { setPadding(0, dp(2), 0, 0) })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(12) })
-        row.addView(toggle(th, k, def))
+        row.addView(toggle(th, k, def, onChange))
         c.addView(row)
     }
 
@@ -490,7 +490,7 @@ class SettingsActivity : Activity() {
         c.addView(label("Language"))
         k = card(); k.setPadding(dp(16), dp(14), dp(16), dp(14))
         k.addView(tv("Start typing in", 17f).apply { setPadding(dp(4), 0, 0, dp(10)) })
-        k.addView(seg(th, listOf("සිංහල", "English"), Prefs.int(this, "startlang", 0)) { Prefs.setInt(this, "startlang", it); show(2) })
+        k.addView(seg(th, listOf("සිංහල", "English", "Last used"), Prefs.int(this, "startlang", 2)) { Prefs.setInt(this, "startlang", it); show(2) })
         c.addView(k)
         c.addView(label("Typing"))
         k = card()
@@ -540,6 +540,13 @@ class SettingsActivity : Activity() {
         c.addView(label("Clipboard"))
         k = card()
         switchRow(k, th, "clipboard", "Clipboard history", "Keep recent copies in the clipboard panel", true)
+        k.addView(divider())
+        switchRow(k, th, "pastechip", "Paste suggestion", "Show a Paste button on the toolbar after you copy text or a picture", true)
+        switchRow(k, th, "shotchip", "Screenshot suggestion", "Offer your newest screenshot on the Paste button. Needs access to your photos (only screenshots are looked at).", false) { on ->
+            if (on && !ShotWatcher.hasPermission(this)) startActivity(Intent(this, PhotoPermissionActivity::class.java))
+        }
+        switchRow(k, th, "otpfill", "Type a copied code in for me", "After you copy a one-time code (for example \"Copy code\" on the message), type it into an empty code box. It is always on the Paste button too.", false)
+        switchRow(k, th, "autofillsug", "Autofill suggestions", "Show suggestions from your phone's autofill (one-time codes from messages, saved logins) on the toolbar. Needs an autofill service such as Google switched on in Android settings.", true)
         k.addView(divider())
         k.addView(tv("Clear pinned clips", 16f, 600, accentText(th)).apply {
             setPadding(0, dp(16), 0, dp(16))
